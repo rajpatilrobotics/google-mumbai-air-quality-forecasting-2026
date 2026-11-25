@@ -1,0 +1,17 @@
++/.venv/
+/data/
+/archive/
+/artifacts/
+/checkpoints/
+/models/
+/outputs/
+/submissions/
+.env
+.env.*
+__pycache__/
+.pytest_cache/
+*.csv
+*.jsonl
+*.parquet
+*.wav
+*.zip
