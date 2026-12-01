@@ -1,34 +1,55 @@
-# Google Mumbai Data Challenge · PM2.5 Forecasting
+# Google Mumbai Data Challenge 2026 · PM2.5 Forecasting
 
-Forecast hourly PM2.5 at Mumbai monitoring stations using data available when a forecast is issued. The final Zindi evaluation uses held-out observations and reports RMSE.
+We built a machine learning pipeline to forecast hourly fine-particle pollution at four Mumbai monitoring stations. The central challenge was forecasting from **the readings actually available when a forecast was issued**. We built simple seasonal baselines first, then tested CatBoost, time-series foundation models, and issued weather forecasts to see which approaches held up as observations became stale.
 
-## Project work
+| Best recorded RMSE | Direction | Submission comment | Submission ID |
+| ---: | --- | --- | --- |
+| **31.25 µg/m³** (`31.25394944`) | Lower is better | `B549` | `239B9RKL` |
 
-- Built a feature pipeline around explicit issue times, reporting delays, station histories, and forecast horizons.
-- Compared statistical models, time-series foundation models, and weather-conditioned forecasts using chronological replay.
+[Official challenge](https://zindi.world/competitions/google-mumbai-data-challenge/) · [Run the source checks](#run-the-source-checks) · [AirBreak Mumbai prototype](https://github.com/rajpatilrobotics/airbreak-mumbai)
 
-## Evaluation
+## The challenge
 
-**31.25** · best recorded PM2.5 RMSE, lower is better. The recorded value was 31.25394944, with submission comment `B549` and ID `239B9RKL`.
+Google ran the challenge on Zindi with programme partner Beyond. The forecasting task used monitoring data from India's Central Pollution Control Board (CPCB). It ran from **26 October to 10 November 2026**, spanning Diwali on **8 November**. The organizers used observations from **11–12 November** for the final private scoring window. That distinction mattered because the evaluation period came after the submission deadline. [Competition brief](https://zindi.world/competitions/google-mumbai-data-challenge/) · [Diwali date](https://www.indiapost.gov.in/holidays-list)
 
-[Official challenge information](https://zindi.world/competitions/google-mumbai-data-challenge/)
+The target was hourly **PM2.5 concentration in micrograms per cubic metre**. Each submission contained **2,592 station-hour predictions** across the supplied template. The template used `ID` and `Target` columns. Forecasts had to preserve the template order and contain finite, non-negative values. The metric was **root mean squared error (RMSE)**, which gives larger misses more weight. [Data and submission format](https://zindi.world/competitions/google-mumbai-data-challenge/data)
 
-## Forecast design
+| Station | Monitoring agency |
+| --- | --- |
+| Borivali East | IITM |
+| Malad West | IITM |
+| Byculla | BMC |
+| Shivaji Nagar | BMC |
 
-Historical replay held the forecast issue time fixed for each backtest. The feature pipeline excluded future observations and compared reporting gaps of zero, one, three, and five days. Seven- and 28-day references provided controls for tree models and time-series foundation models.
+## How we built the forecast
 
-| Local three-day-gap replay | Recent RMSE | Seasonal stress RMSE |
-| --- | ---: | ---: |
-| 7-day reference | 14.43 | 74.53 |
-| 28-day reference | 19.14 | 51.10 |
-| Residual CatBoost | 12.36 | 61.60 |
-| Weather-conditioned trees | 14.71 | 74.78 |
+1. **Reconciled the station histories.** We aligned observations by station and hour in India Standard Time. We preserved the official CPCB-derived values wherever sources overlapped and added supplementary historical observations from CPCB and OpenCity. The initial audit expanded coverage from **47,116 official station-hours** to **87,806 unique station-hours**.
+2. **Made time availability explicit.** Each replay had a forecast issue time and an observation cutoff. The pipeline built lag, same-hour history, recent variability, calendar, missingness, and horizon features using only readings available at that cutoff. We tested **0-, 1-, 3-, and 5-day reporting gaps** as sensitivity scenarios for stale observations.
+3. **Built controls before testing more complex models.** The 7-day and 28-day references established a seasonal baseline. We compared direct, robust, and residual CatBoost models, then tested Chronos and TimesFM for long forecast horizons. Weather experiments used fields from issued forecast runs, including temperature, humidity, wind, precipitation, and boundary-layer height. The weather checks also considered when the source run would have been available.
+4. **Calibrated and checked late-stage candidates.** The V549 candidate combined TimesFM 2.5 forecasts with a tree-based residual calibration fitted on earlier observations. A separate V581 experiment blended a Chronos-based update from an archived ECMWF forecast into an already-frozen forecast. For submission export, we checked that each template ID appeared once, in order, with a finite, non-negative prediction.
 
-These local results come from chronological development windows. They complement the separate Zindi result above. The seasonal comparison shows why a longer-history baseline remained valuable even when tree models led the recent-window replay.
+## What the backtests showed
 
-## Check the forecasting code
+This local comparison used chronological windows and a **three-day observation gap**. The numbers below are development RMSE in µg/m³. The recorded Zindi result is shown separately at the top of the README.
 
-The Python modules cover observation cutoffs, feature generation, time-series backtesting, and forecast export. Use Python 3.12 and an isolated environment.
+| Candidate | Recent windows ↓ | Seasonal stress windows ↓ | Later recent window ↓ |
+| --- | ---: | ---: | ---: |
+| 7-day reference | 14.43 | 74.53 | 21.00 |
+| 28-day reference | 19.14 | **51.10** | 28.97 |
+| CatBoost with augmented history | 13.13 | 66.05 | 19.06 |
+| Robust CatBoost | 12.65 | 56.19 | 17.75 |
+| Residual CatBoost | **12.36** | 61.60 | **17.43** |
+| Weather-conditioned trees | 14.71 | 74.78 | 21.47 |
+
+Residual CatBoost led the recent windows in this comparison. The 28-day reference led the selected seasonal stress windows, which made longer-history baselines worth keeping. In a separate matched comparison using the same shorter training range, issued weather improved recent-window RMSE from **16.36 to 14.71**. Some historical windows were reused during development, so these experiments show performance under the stated conditions.
+
+## From forecasts to a school-planning prototype
+
+We built **AirBreak Mumbai** to explore how a school could use hourly forecasts when planning an outdoor period. The prototype helps a teacher compare feasible time windows around lessons, breaks, and shared spaces. It uses illustrative forecasts to demonstrate the workflow. Live data integration and school outcomes were outside the prototype's evaluation. [AirBreak Mumbai](https://github.com/rajpatilrobotics/airbreak-mumbai)
+
+## Run the source checks
+
+The source uses **Python 3.12**, pandas and NumPy for time-series handling, and CatBoost and scikit-learn for tree models. The checks run on CPU with generated inputs. They cover hourly aggregation, future-information leakage, RMSE aggregation, weather availability, and forecast context slicing. The Chronos test uses a lightweight stand-in for the pretrained model.
 
 ```bash
 python3.12 -m venv .venv
@@ -39,4 +60,13 @@ python -m mumbai.cli --help
 python -m pytest -q tests/test_contracts.py
 ```
 
-The five tests exercise the time cutoff, scoring, and feature-availability checks on generated inputs. Replaying the competition needs the original inputs and candidate artifacts. The related AirBreak prototype shows how a school might use forecast windows for planning outdoor activities. [AirBreak Mumbai](https://github.com/rajpatilrobotics/airbreak-mumbai)
+| File | Purpose |
+| --- | --- |
+| [`data.py`](src/mumbai/data.py) | Station data ingestion, hourly aggregation, and availability timestamps |
+| [`features.py`](src/mumbai/features.py) | Station history and time-aware forecast features |
+| [`models.py`](src/mumbai/models.py) and [`pretrained.py`](src/mumbai/pretrained.py) | Tree-model and pretrained forecasting interfaces |
+| [`validation.py`](src/mumbai/validation.py) and [`weather.py`](src/mumbai/weather.py) | Chronological validation, scoring, and weather availability checks |
+| [`experiments.py`](src/mumbai/experiments.py) | Backtest orchestration and submission validation |
+| [`test_contracts.py`](tests/test_contracts.py) | Five tests using generated inputs |
+
+The repository contains selected forecasting source and its local tests. A full competition replay also requires the original competition inputs, research configurations, archived weather, and model artifacts. Data access and attribution information are available from the organizer. [Competition data](https://zindi.world/competitions/google-mumbai-data-challenge/data)
