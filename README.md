@@ -6,13 +6,13 @@ We built a machine learning pipeline to forecast hourly fine-particle pollution 
 | ---: | --- | --- | --- |
 | **31.25 µg/m³** (`31.25394944`) | Lower is better | `B549` | `239B9RKL` |
 
-[Official challenge](https://zindi.world/competitions/google-mumbai-data-challenge/) · [Run the source checks](#run-the-source-checks) · [AirBreak Mumbai prototype](https://github.com/rajpatilrobotics/airbreak-mumbai)
+[Official challenge](https://zindi.world/competitions/google-mumbai-data-challenge/) · [Forecast design](#the-v549-forecast) · [Run the source checks](#run-the-source-checks) · [AirBreak Mumbai](https://airbreak-mumbai.vercel.app/)
 
 ## The challenge
 
 Google ran the challenge on Zindi with programme partner Beyond. The forecasting task used monitoring data from India's Central Pollution Control Board (CPCB). It ran from **26 October to 10 November 2026**, spanning Diwali on **8 November**. The organizers used observations from **11–12 November** for the final private scoring window. That distinction mattered because the evaluation period came after the submission deadline. [Competition brief](https://zindi.world/competitions/google-mumbai-data-challenge/) · [Diwali date](https://www.indiapost.gov.in/holidays-list)
 
-The target was hourly **PM2.5 concentration in micrograms per cubic metre**. Each submission contained **2,592 station-hour predictions** across the supplied template. The template used `ID` and `Target` columns. Forecasts had to preserve the template order and contain finite, non-negative values. The metric was **root mean squared error (RMSE)**, which gives larger misses more weight. [Data and submission format](https://zindi.world/competitions/google-mumbai-data-challenge/data)
+The target was hourly **PM2.5 concentration in micrograms per cubic metre**. The full submission template contained **2,592 station-hour rows** with `ID` and `Target` columns. The 48-hour private scoring window covered **192 scheduled station-hours** across four stations. The metric was **root mean squared error (RMSE)**, which gives larger misses more weight. [Data and submission format](https://zindi.world/competitions/google-mumbai-data-challenge/data)
 
 | Station | Monitoring agency |
 | --- | --- |
@@ -23,14 +23,22 @@ The target was hourly **PM2.5 concentration in micrograms per cubic metre**. Eac
 
 ## How we built the forecast
 
-1. **Reconciled the station histories.** We aligned observations by station and hour in India Standard Time. We preserved the official CPCB-derived values wherever sources overlapped and added supplementary historical observations from CPCB and OpenCity. The initial audit expanded coverage from **47,116 official station-hours** to **87,806 unique station-hours**.
+1. **Reconciled the station histories.** We aligned observations by station and hour in India Standard Time. An hour built from 15-minute readings required at least three valid quarters and became available at the end of its last contributing interval. We gave the official data precedence on overlaps and added supplementary CPCB and OpenCity history for development. The initial audit expanded coverage from **47,116 official station-hours** to **87,806 unique station-hours**.
 2. **Made time availability explicit.** Each replay had a forecast issue time and an observation cutoff. The pipeline built lag, same-hour history, recent variability, calendar, missingness, and horizon features using only readings available at that cutoff. We tested **0-, 1-, 3-, and 5-day reporting gaps** as sensitivity scenarios for stale observations.
 3. **Built controls before testing more complex models.** The 7-day and 28-day references established a seasonal baseline. We compared direct, robust, and residual CatBoost models, then tested Chronos and TimesFM for long forecast horizons. Weather experiments used fields from issued forecast runs, including temperature, humidity, wind, precipitation, and boundary-layer height. The weather checks also considered when the source run would have been available.
-4. **Calibrated and checked late-stage candidates.** The V549 candidate combined TimesFM 2.5 forecasts with a tree-based residual calibration fitted on earlier observations. A separate V581 experiment blended a Chronos-based update from an archived ECMWF forecast into an already-frozen forecast. For submission export, we checked that each template ID appeared once, in order, with a finite, non-negative prediction.
+4. **Compared late-stage forecasts.** We tested targeted residual calibration and a separate V581 experiment that blended a Chronos-based update from an archived ECMWF forecast into a frozen base forecast. For each export, we checked that every template ID appeared once, in order, with a finite, non-negative prediction.
+
+## The V549 forecast
+
+V549 used a frozen base forecast and an independent **TimesFM 2.5** prediction. We trained a CatBoost model to predict TimesFM's residual error from earlier official station histories around seasonal events. Each historical replay refitted that correction using only targets available by its own cutoff. The final calibration used the official station histories. The augmented history described above was part of earlier experiments. [Google TimesFM 2.5 model card](https://huggingface.co/google/timesfm-2.5-200m-pytorch)
+
+For the targeted post-event hours, we blended **75% base forecast and 25% calibrated TimesFM**. We then formed a higher-pollution scenario by multiplying the blend by **1.10** and adding **1 µg/m³**. This was a fixed scenario adjustment. Its prediction-interval coverage was outside the evaluation.
+
+An archived replay regenerated the released V549 CSV byte for byte after fresh TimesFM inference and a fresh CatBoost fit, using the frozen base forecast. The source checks below cover the reusable components of the workflow using generated data.
 
 ## What the backtests showed
 
-This local comparison used chronological windows and a **three-day observation gap**. The numbers below are development RMSE in µg/m³. The recorded Zindi result is shown separately at the top of the README.
+We replayed historical forecasts in 48-hour windows, applying an issue time and observation cutoff to each window. Because historical publication delays were unknown, the reporting gaps were simulated. This comparison fixes a **three-day gap**. The table reports local development RMSE in µg/m³.
 
 | Candidate | Recent windows ↓ | Seasonal stress windows ↓ | Later recent window ↓ |
 | --- | ---: | ---: | ---: |
@@ -45,7 +53,7 @@ Residual CatBoost led the recent windows in this comparison. The 28-day referenc
 
 ## From forecasts to a school-planning prototype
 
-We built **AirBreak Mumbai** to explore how a school could use hourly forecasts when planning an outdoor period. The prototype helps a teacher compare feasible time windows around lessons, breaks, and shared spaces. It uses illustrative forecasts to demonstrate the workflow. Live data integration and school outcomes were outside the prototype's evaluation. [AirBreak Mumbai](https://github.com/rajpatilrobotics/airbreak-mumbai)
+We built **AirBreak Mumbai** to explore how a school could use hourly forecasts when planning an outdoor period. A teacher can compare feasible time windows around lessons, breaks, and shared spaces, then use forecast uncertainty to understand how much the recommendation depends on the forecast. The prototype demonstrates that workflow with illustrative values. Live data integration and school outcomes were outside its evaluation. [Open the AirBreak prototype](https://airbreak-mumbai.vercel.app/) · [AirBreak project README](https://github.com/rajpatilrobotics/airbreak-mumbai)
 
 ## Run the source checks
 
